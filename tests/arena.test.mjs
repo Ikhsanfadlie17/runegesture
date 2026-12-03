@@ -64,3 +64,26 @@ test('a directed slash opens the targeted wall and leaves the neighboring buildi
     world.free();
   }
 });
+
+test('the three challenge objectives respond to their own wall, tower, and terrain changes', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -19.5, z: 0 });
+  try {
+    const arena = new Arena(new THREE.Scene(), world);
+    assert.deepEqual(arena.trialProgress(), [false, false, false]);
+
+    arena.cut(new THREE.Vector3(0, 1.5, -21.9), new THREE.Vector3(1, 0.22, 0).normalize(), 3.1, 1.05, 84, 0.8, 100);
+    assert.deepEqual(arena.trialProgress(), [true, false, false]);
+
+    arena.impact(new THREE.Vector3(-14, arena.terrain.heightAt(-14, -25), -25), 7.5, 78, 2.6, 260);
+    assert.deepEqual(arena.trialProgress(), [true, true, false]);
+
+    const { x, z } = arena.craterTarget;
+    arena.impact(new THREE.Vector3(x, arena.terrain.heightAt(x, z), z), 4, 82, 3.4, 450);
+    assert.deepEqual(arena.trialProgress(), [true, true, true]);
+    arena.reset();
+    assert.deepEqual(arena.trialProgress(), [false, false, false]);
+  } finally {
+    world.free();
+  }
+});

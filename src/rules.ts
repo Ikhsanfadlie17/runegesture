@@ -1,3 +1,5 @@
+import { angleBetween, defaultSlashThreshold } from './portfolio.ts';
+
 export const spells = {
   ember: { key: 1, name: 'Bola Bara', gesture: 'Kepal, lalu buka', color: 0xffa052, windup: 340, cost: 15, cooldown: 1150, damage: 46, radius: 2.6, crater: 0.85 },
   wave: { key: 2, name: 'Gelombang Rune', gesture: 'Tahan telunjuk', color: 0x95f1d6, windup: 500, cost: 32, cooldown: 3600, damage: 78, radius: 7.5, crater: 2.6 },
@@ -81,6 +83,7 @@ export class GestureSequence {
   private tiltSince = 0;
   private tiltDirection?: SlashDirection;
   slashDirection: SlashDirection = 1;
+  tiltThreshold = defaultSlashThreshold;
 
   reset() {
     this.pose = 'No_Hand';
@@ -112,9 +115,8 @@ export class GestureSequence {
       this.consumed = false;
     }
     if (pose === 'Closed_Fist' && this.primed && angle !== undefined && this.fistAngle !== undefined) {
-      const offset = angle - this.fistAngle;
-      const tilt = Math.atan2(Math.sin(offset), Math.cos(offset));
-      if (Math.abs(tilt) < Math.PI / 5) this.tiltDirection = undefined;
+      const tilt = angleBetween(this.fistAngle, angle);
+      if (Math.abs(tilt) < this.tiltThreshold) this.tiltDirection = undefined;
       else {
         const direction = tilt > 0 ? 1 : -1;
         if (direction !== this.tiltDirection) {

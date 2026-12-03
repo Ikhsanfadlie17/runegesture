@@ -5,9 +5,10 @@ import { spells } from './rules.ts';
 import type { Casting, Spell } from './rules.ts';
 
 export type Aim = { origin: THREE.Vector3; forward: THREE.Vector3; right: THREE.Vector3; up: THREE.Vector3 };
+export type CastSource = { castId: number; source: 'webcam' | 'keyboard' };
 type Shot = 'ember' | 'wave' | 'rain';
 type Impact = Exclude<Spell, 'shield' | 'slash'>;
-type Projectile = { spell: Shot; mesh: THREE.Group; direction: THREE.Vector3; remaining: number; speed: number; power: number };
+type Projectile = { spell: Shot; mesh: THREE.Group; direction: THREE.Vector3; remaining: number; speed: number; power: number; source: CastSource };
 type Effect = { object: THREE.Object3D; started: number; duration: number; paint: (progress: number) => void; dispose: () => void };
 
 const orb = new THREE.IcosahedronGeometry(1, 1);
@@ -19,23 +20,23 @@ export class SpellEffects {
   private readonly scene: THREE.Scene;
   private readonly arena: Arena;
   private readonly player: RAPIER.Collider;
-  private readonly onChange: () => void;
+  private readonly onImpact: (spell: Impact | 'slash', source: CastSource, now: number) => void;
   private readonly projectiles: Projectile[] = [];
   private readonly effects: Effect[] = [];
   private readonly shotMaterials = new Map<Shot, { core: THREE.MeshBasicMaterial; trail: THREE.MeshBasicMaterial }>();
 
-  constructor(scene: THREE.Scene, arena: Arena, player: RAPIER.Collider, onChange: () => void) {
+  constructor(scene: THREE.Scene, arena: Arena, player: RAPIER.Collider, onImpact: (spell: Impact | 'slash', source: CastSource, now: number) => void) {
     this.scene = scene;
     this.arena = arena;
     this.player = player;
-    this.onChange = onChange;
+    this.onImpact = onImpact;
   }
 
-  cast(cast: Casting, aim: Aim, power: number, now: number) {
+  cast(cast: Casting, aim: Aim, power: number, now: number, source: CastSource) {
     const { spell } = cast;
     if (spell === 'shield') return;
     if (spell === 'ember' || spell === 'wave') {
-      this.shoot(spell, aim.origin.clone().addScaledVector(aim.forward, 0.16), aim.forward, 105, power);
+      this.shoot(spell, aim.origin.clone().addScaledVector(aim.forward, 0.16), aim.forward, 105, power, source);
       return;
     }
     const hit = this.arena.raycast(aim.origin, aim.forward, spell === 'slash' ? 58 : 62, this.player);
@@ -46,7 +47,7 @@ export class SpellEffects {
       if (hit) {
         const { radius, damage, crater } = spells.slash;
         this.arena.cut(point, axis, 3.35, radius, damage * power, crater, now);
-        this.onChange();
+        this.onImpact(spell, source, now);
         this.crescent(point.clone().addScaledVector(aim.forward, -0.16), axis, aim.forward, 3.5, cast.direction, now, 500);
       }
       return;
@@ -62,14 +63,14 @@ export class SpellEffects {
         const height = Math.max(fall.y, this.arena.terrain.heightAt(fall.x, fall.z));
         fall.y = height + 17 + index * 4;
         fall.x -= 3;
-        this.shoot('rain', fall, new THREE.Vector3(0.16, -1, 0).normalize(), 37, power);
+        this.shoot('rain', fall, new THREE.Vector3(0.16, -1, 0).normalize(), 37, power, source);
       }
       return;
     }
-    this.hit(point, spell, power, now);
+    this.hit(point, spell, power, now, source);
   }
 
-  private shoot(spell: Shot, origin: THREE.Vector3, direction: THREE.Vector3, remaining: number, power: number) {
+  private shoot(spell: Shot, origin: THREE.Vector3, direction: THREE.Vector3, remaining: number, power: number, source: CastSource) {
     let material = this.shotMaterials.get(spell);
     if (!material) {
       const color = spells[spell].color;
@@ -91,13 +92,13 @@ export class SpellEffects {
     group.position.copy(origin);
     group.quaternion.setFromUnitVectors(up, direction);
     this.scene.add(group);
-    this.projectiles.push({ spell, mesh: group, direction, remaining, speed: speeds[spell], power });
+    this.projectiles.push({ spell, mesh: group, direction, remaining, speed: speeds[spell], power, source });
   }
 
-  private hit(point: THREE.Vector3, spell: Impact, power: number, now: number) {
+  private hit(point: THREE.Vector3, spell: Impact, power: number, now: number, source: CastSource) {
     const { radius, damage, crater, color } = spells[spell];
     this.arena.impact(point, radius, damage * power, crater, now);
-    this.onChange();
+    this.onImpact(spell, source, now);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.87, 1, 40), new THREE.MeshBasicMaterial({
       color, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
     }));
@@ -223,7 +224,7 @@ export class SpellEffects {
         const distance = Math.min(shot.remaining, dt * shot.speed);
         const hit = this.arena.raycast(shot.mesh.position, shot.direction, distance, this.player);
         if (hit) {
-          this.hit(shot.mesh.position.clone().addScaledVector(shot.direction, hit.timeOfImpact), shot.spell, shot.power, now);
+          this.hit(shot.mesh.position.clone().addScaledVector(shot.direction, hit.timeOfImpact), shot.spell, shot.power, now, shot.source);
           this.removeShot(index);
         } else {
           shot.mesh.position.addScaledVector(shot.direction, distance);

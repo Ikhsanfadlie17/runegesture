@@ -4,6 +4,10 @@ import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?ur
 import { GestureSequence, spells } from './rules.ts';
 import type { SlashDirection, Spell } from './rules.ts';
 import type { TrackedHand } from './hands.ts';
+import { SlashCalibration, slashThresholdRange, summarizePlaytest } from './portfolio.ts';
+import type { PlaytestEvent } from './portfolio.ts';
+
+const calibrationKey = 'runegesture:slash-threshold';
 
 const connections = [
   [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9],
@@ -68,10 +72,13 @@ export class CameraGestures {
   private lastStatus = '';
   private recordingStart?: number;
   private frames: Frame[] = [];
+  private events: PlaytestEvent[] = [];
+  private calibration?: SlashCalibration;
   private readonly maxFrames = 12000;
   hand?: TrackedHand;
   onStatus: (message: string) => void = () => {};
   onRecording: (recording: boolean, count: number) => void = () => {};
+  onCalibration: (active: boolean, message: string) => void = () => {};
   onEnded: () => void = () => {};
 
   constructor(video: HTMLVideoElement, overlay: HTMLCanvasElement, expected: HTMLSelectElement) {
@@ -79,10 +86,17 @@ export class CameraGestures {
     this.overlay = overlay;
     this.context = overlay.getContext('2d');
     this.expected = expected;
+    try {
+      const saved = Number(localStorage.getItem(calibrationKey));
+      if (saved >= slashThresholdRange[0] && saved <= slashThresholdRange[1]) this.sequence.tiltThreshold = saved;
+    } catch {
+      // The default threshold remains usable if storage is disabled.
+    }
   }
 
   get active() { return Boolean(this.stream); }
   get recording() { return this.recordingStart !== undefined; }
+  get calibrating() { return Boolean(this.calibration); }
   get primed() { return this.sequence.primed; }
   get slashDirection() { return this.sequence.slashDirection; }
 
@@ -133,12 +147,41 @@ export class CameraGestures {
     this.stream = undefined;
     this.video.srcObject = null;
     this.sequence.reset();
+    this.cancelCalibration();
     this.hand = undefined;
     this.context?.clearRect(0, 0, this.overlay.width, this.overlay.height);
     if (this.recording) this.endRecording();
   }
 
   resetSequence() { this.sequence.reset(); }
+
+  startCalibration() {
+    if (!this.active || this.recording) return;
+    this.sequence.reset();
+    this.calibration = new SlashCalibration();
+    this.onCalibration(true, '1 dari 3 · Tahan kepalan dengan tangan tegak.');
+  }
+
+  cancelCalibration(message = '') {
+    if (!this.calibration) return;
+    this.calibration = undefined;
+    this.sequence.reset();
+    this.onCalibration(false, message);
+  }
+
+  private tuneSlash(pose: string, now: number) {
+    const calibration = this.calibration!;
+    const threshold = calibration.update(pose, this.hand?.roll, now);
+    if (threshold !== undefined) {
+      this.sequence.tiltThreshold = threshold;
+      try { localStorage.setItem(calibrationKey, String(threshold)); } catch { /* Current session retains the value. */ }
+      this.cancelCalibration('Kalibrasi selesai · Tebasan aktif pada ' + Math.round(threshold * 180 / Math.PI) + '°.');
+    } else if (calibration.stage === 'tilt') {
+      this.onCalibration(true, '2 dari 3 · Miringkan kepalan ke samping (' + Math.round(calibration.tilt * 180 / Math.PI) + '°).');
+    } else if (calibration.stage === 'palm') {
+      this.onCalibration(true, '3 dari 3 · Buka telapak dan tahan sebentar.');
+    }
+  }
 
   private setStatus(status: string) {
     if (status === this.lastStatus) return;
@@ -157,11 +200,17 @@ export class CameraGestures {
     const pose = landmarks.length ? category?.categoryName ?? 'None' : 'No_Hand';
     const side = result.handedness[0]?.[0]?.categoryName === 'Left' ? 'left' : 'right';
     this.hand = landmarks.length === 21 ? readHand(landmarks, this.video.videoWidth / this.video.videoHeight, side) : undefined;
-    const spell = this.sequence.update(pose, now, this.hand?.roll);
     this.drawLandmarks(landmarks);
+    if (this.calibrating) {
+      this.tuneSlash(pose, now);
+      this.setStatus(poseNames[pose] ?? 'Tangan terlihat');
+      return;
+    }
+    const spell = this.sequence.update(pose, now, this.hand?.roll);
     this.setStatus(spell ? 'Terdeteksi · ' + spells[spell].name :
       this.sequence.primed ? 'Miringkan untuk menebas atau buka telapak untuk Bola Bara.' : poseNames[pose] ?? 'Tangan terlihat');
     if (this.recordingStart !== undefined) {
+      if (spell) this.recordEvent({ type: 'detected', spell, source: 'webcam' }, now);
       this.frames.push({
         ms: Math.round(now - this.recordingStart),
         expected: this.expected.value,
@@ -206,8 +255,9 @@ export class CameraGestures {
   }
 
   startRecording(now: number) {
-    if (!this.active) return;
+    if (!this.active || this.calibrating) return;
     this.frames = [];
+    this.events = [];
     this.recordingStart = now;
     this.onRecording(true, 0);
   }
@@ -217,9 +267,19 @@ export class CameraGestures {
     this.onRecording(false, this.frames.length);
   }
 
+  recordEvent(event: Omit<PlaytestEvent, 'ms' | 'expected'>, now: number) {
+    if (this.recordingStart === undefined || this.events.length >= this.maxFrames) return;
+    this.events.push({ ...event, ms: Math.round(now - this.recordingStart), expected: this.expected.value });
+  }
+
+  summary() { return summarizePlaytest(this.events, this.frames); }
+
   download() {
     if (!this.frames.length) return;
-    const data = { schema: 2, startedWith: 'MediaPipe Gesture Recognizer', format: 'normalized [x, y, z]', frames: this.frames };
+    const data = {
+      schema: 3, startedWith: 'MediaPipe Gesture Recognizer', format: 'normalized [x, y, z]',
+      frames: this.frames, events: this.events, summary: this.summary(),
+    };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
     const link = document.createElement('a');
     link.href = url;

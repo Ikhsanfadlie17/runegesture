@@ -37,6 +37,10 @@ const summit = new THREE.Color(0xc4c5b1);
 export class Arena {
   readonly terrain = new Terrain();
   readonly container = new THREE.Group();
+  readonly craterTarget = { x: 10, z: -12 };
+  private targetHeight = 0;
+  private targetWall = '';
+  private targetTower = '';
   private readonly world: RAPIER.World;
   private readonly tiles: Tile[] = [];
   private readonly pieces = new Map<string, Piece>();
@@ -173,8 +177,10 @@ export class Arena {
     }
     for (let index = 0; index < pillars.length; index++) this.connect(pillars[index], roof[index < 2 ? 0 : 2]);
     const wallColors = [palette.sand, tone, palette.brick];
+    const backWalls: Piece[] = [];
     for (let index = 0; index < 3; index++) {
       const back = this.piece(x + (index - 1) * 1.72, base + height * 0.42, z - 2.1, new THREE.Vector3(1.68, height * 0.84, 0.43), wallColors[index], 35, true);
+      backWalls.push(back);
       this.connect(back, roof[index]);
       if (index !== 1) {
         this.piece(x + (index - 1) * 1.72, base + height * 0.43, z + 2.1, new THREE.Vector3(1.55, height * 0.86, 0.43), tone, 34, true);
@@ -187,6 +193,7 @@ export class Arena {
     }
     const lintel = this.piece(x, base + height - 0.27, z + 2.1, new THREE.Vector3(width - 0.5, 0.34, 0.56), palette.beam, 36, false);
     this.connect(lintel, roof[1]);
+    return backWalls[1].id;
   }
 
   private tower(x: number, z: number) {
@@ -203,6 +210,7 @@ export class Arena {
       const block = this.piece(x + index * 1.28, base + 5.28, z, new THREE.Vector3(0.9, 0.82, 3.2), palette.sand, 40, false);
       this.connect(block, platform);
     }
+    return platform.id;
   }
 
   private tree(x: number, z: number, size: number) {
@@ -233,9 +241,10 @@ export class Arena {
   }
 
   private populate() {
-    this.building(0, -20, 3.8, palette.sand);
+    this.targetWall = this.building(0, -20, 3.8, palette.sand);
     this.building(15, -26, 4.3, palette.brick);
-    this.tower(-14, -25);
+    this.targetTower = this.tower(-14, -25);
+    this.targetHeight = this.terrain.heightAt(this.craterTarget.x, this.craterTarget.z);
     this.building(-25, 16, 3.6, palette.tower);
     for (const [x, z, size] of [[-6, -15, 2.1], [8, -17, 1.6], [-23, -9, 2.9], [26, 3, 2], [-43, -40, 2.7]]) {
       this.rock(x, z, size);
@@ -252,6 +261,18 @@ export class Arena {
       const z = (this.random() - 0.5) * 146;
       if (Math.hypot(x, z) > 26) this.rock(x, z, 0.7 + this.random() * 2.3);
     }
+  }
+
+  trialProgress() {
+    const removed = (id: string) => {
+      const piece = this.pieces.get(id);
+      return !piece || piece.detachedAt !== undefined;
+    };
+    return [
+      removed(this.targetWall),
+      removed(this.targetTower),
+      this.targetHeight - this.terrain.heightAt(this.craterTarget.x, this.craterTarget.z) >= 0.38,
+    ];
   }
 
   private addRubble(piece: Piece, now: number, origin: THREE.Vector3) {

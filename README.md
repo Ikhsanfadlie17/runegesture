@@ -1,45 +1,87 @@
 # RuneGesture
 
-Arena latihan sihir first-person. Pemain mulai di tengah lapangan dengan bangunan, pepohonan, batu, bukit, dan gunung yang bisa dirusak. Tangan karakter tampil di layar, mengikuti pose yang dikenali kamera, dan memainkan animasi ancang-ancang serta pelepasan jurus.
+**Game sandbox 3D first-person dengan jurus yang dipicu gestur tangan dari webcam.** Tangan karakter mengikuti pose pemain. Jurus bisa membuka dinding, menjatuhkan penyangga bangunan, menumbangkan pohon, dan mengubah permukaan medan yang diinjak.
 
-## Menjalankan di Windows
+RuneGesture menggabungkan computer vision real-time, animasi karakter, dan fisika game dalam aplikasi TypeScript yang berjalan di browser.
 
-Dari folder proyek, jalankan perintah berikut lalu buka alamat lokal yang ditampilkan Vite.
+![Tebasan Rune membuka dinding sasaran dalam Ujian Rune](docs/playtest-preview.png)
 
-```powershell
-npm.cmd ci
-npm.cmd run dev
+## Mulai bermain
+
+Siapkan **Node.js 22.12+** pada jalur 22.x atau versi LTS yang lebih baru, npm, serta Chrome atau Edge dengan WebGL 2. Webcam digunakan untuk kontrol gestur. Semua jurus juga bisa dipicu lewat keyboard.
+
+```sh
+git clone https://github.com/Ikhsanfadlie17/runegesture.git
+cd runegesture
+npm ci
+npm run dev
 ```
 
-Gunakan Chrome atau Edge dan izinkan kamera ketika memilih **Aktifkan kamera**. Model dan WebAssembly MediaPipe disajikan oleh proyek. Pada versi web, penggunaan kamera memerlukan localhost atau HTTPS.
+Buka alamat yang ditampilkan Vite, biasanya `http://localhost:5173`. Di Windows PowerShell, gunakan `npm.cmd` jika perintah `npm` diblokir oleh kebijakan eksekusi skrip. Akses webcam membutuhkan localhost atau HTTPS.
 
-| Kontrol | Aksi |
+1. Klik **Aktifkan kamera**, lalu izinkan browser membaca webcam.
+2. Pilih **Kalibrasi tebasan**. Tahan kepalan secara tegak, miringkan ke samping, lalu buka telapak. Ambang kemiringan disimpan di browser yang sama.
+3. Pilih **Masuk arena** untuk bermain bebas atau **Mulai Ujian Rune** untuk mengejar tiga sasaran dalam 75 detik.
+4. Bidik dengan mouse dan tekan **F** untuk mengunci bidikan sebelum mengangkat tangan. Tekan **Esc** untuk jeda dan mengakses **Reset arena**.
+
+### Kontrol
+
+**WASD** untuk bergerak, **mouse** untuk membidik, **Spasi** untuk melompat, dan **Shift** untuk berlari. Jika pointer lock tidak tersedia, tombol panah menggerakkan kamera.
+
+| Tombol | Gestur | Jurus |
+|---|---|---|
+| `1` | Kepal, lalu buka telapak | Bola Bara |
+| `2` | Tahan telunjuk ke atas | Gelombang Rune |
+| `3` | Tahan tanda V | Perisai Rune |
+| `4` | Tahan kepalan sampai petunjuk muncul, lalu miringkan ke samping | Tebasan Rune |
+| `5` | Tahan jempol ke atas | Hentakan Batu |
+| `6` | Tahan jempol ke bawah | Hujan Bara |
+| `7` | Tahan jempol, telunjuk, dan kelingking terbuka | Pecah Es |
+
+Jurus memiliki ancang-ancang dan biaya mana. Tabrakan dan kerusakan diterapkan setelah pelepasan. Suara sintetis memberi umpan balik saat ancang-ancang, pelepasan, dan benturan. Tombol **Suara aktif** bisa dipakai untuk mematikannya.
+
+### Ujian Rune
+
+Tiga sasaran bertanda bisa diselesaikan dalam urutan bebas. **Buka dinding di balik pintu bangunan tengah, jatuhkan atap menara di kiri, dan buat kawah di lingkaran biru.** Setiap sasaran bernilai 1.000 poin. Jika ketiganya selesai tepat waktu, skor mendapat bonus 10 poin per detik utuh yang tersisa dan bonus mana sebesar 250 dikurangi mana yang terpakai, dengan minimum nol.
+
+## Cara sistem bekerja
+
+| Komponen | Implementasi |
 |---|---|
-| WASD, mouse | Bergerak dan membidik |
-| Spasi, Shift | Lompat dan berlari |
-| F | Kunci atau lepaskan arah bidikan sebelum mengangkat tangan |
-| 1 atau kepal lalu buka telapak | Bola Bara |
-| 2 atau tahan telunjuk ke atas | Gelombang Rune |
-| 3 atau tahan dua jari V | Perisai Rune |
-| 4 atau kepalkan tangan, lalu miringkan kepalan ke samping | Tebasan Rune |
-| 5 atau tahan jempol mengarah ke atas | Hentakan Batu |
-| 6 atau tahan jempol mengarah ke bawah | Hujan Bara |
-| 7 atau tahan jempol, telunjuk, dan kelingking terbuka | Pecah Es |
-| Esc | Jeda untuk mengakses kamera atau reset |
+| Pembacaan tangan | MediaPipe Gesture Recognizer menghasilkan kelas pose dan 21 titik tangan. |
+| Pemetaan jurus | TypeScript menggabungkan urutan pose dan sudut relatif pergelangan. Mesin status menerapkan ancang-ancang, biaya mana, dan cooldown. |
+| Tampilan dan animasi | Three.js merender arena serta model tangan beruas. Tangan mengikuti hasil pelacakan, lalu memakai animasi jurus saat ancang-ancang dan pelepasan. |
+| Fisika | Rapier menghitung tabrakan dan gerak pecahan. Graf penyangga menentukan bagian bangunan yang jatuh. Bentuk medan dan tabrakannya diperbarui bersama setelah erosi. |
+| Suara dan proses build | Web Audio membuat efek suara. Vite menjalankan server pengembangan dan membuat bundle produksi. |
 
-Untuk **Tebasan Rune**, bidik dinding terlebih dahulu. Kepalkan tangan di depan kamera hingga petunjuk miring muncul, lalu miringkan kepalan ke kiri atau kanan. Jurus mengunci sasaran saat ancang-ancang dimulai dan merusak bagian yang dilewati jalur tebasan.
+**Webcam → pose dan koordinat tangan → aturan gestur → pelepasan jurus → efek dan perubahan arena.** Model dan WebAssembly disajikan bersama aplikasi. Frame webcam diproses pada perangkat pemain.
 
-## Data uji gestur
+## Playtest dan evaluasi Data Science
 
-Aktifkan kamera dan buka **Data uji gestur**. Pilih gestur yang akan dicoba atau **Gerakan biasa**, lalu rekam satu sesi. Ekspor JSON memuat cap waktu relatif, label percobaan, pose, skor model, koordinat 21 titik tangan, dan kemiringan telapak ketika terdeteksi. Frame pemicu tebasan juga merekam arah ayunan. Video tidak disimpan. Simpan sesi tiap pemain secara terpisah supaya pengalaman pemain baru bisa dievaluasi.
+1. Aktifkan kamera dan buka **Data uji gestur**. Pilih jurus yang ingin diuji, lalu tekan **Rekam**.
+2. Gunakan **Tandai uji** atau tekan **T** saat bermain tepat sebelum melakukan setiap gestur. Beri jeda 2,5 detik antarpercobaan. Rekam segmen **Gerakan biasa** untuk mengukur pemicu yang tidak disengaja.
+3. Hentikan rekaman, lalu pilih **Unduh JSON**. Pisahkan berkas tiap pemain ketika menguji kemampuan sistem pada orang yang berbeda.
 
-Untuk evaluasi portofolio, uji sesi berlabel jurus dan sesi gerakan biasa secara terpisah. Laporkan keberhasilan per jurus dan aktivasi tak disengaja per menit. Untuk mengukur jeda dari gerakan hingga efek muncul, tandai saat gestur selesai dan saat efek terlihat pada rekaman demo.
+Skema JSON versi 3 memuat `frames` dengan label, sudut, dan koordinat ternormalisasi, `events` untuk penanda uji, deteksi, ancang-ancang, pelepasan, dan benturan, serta `summary` dengan metrik berikut.
 
-## Verifikasi
+| Metrik | Definisi |
+|---|---|
+| Keberhasilan per jurus | Deteksi pertama dalam jendela maksimum 2,5 detik cocok dengan jurus pada penanda. Percobaan tanpa deteksi tetap dihitung. |
+| Deteksi tidak disengaja per menit | Jumlah jurus yang terdeteksi saat labelnya **Gerakan biasa**, dibagi durasi segmen tersebut dalam menit. |
+| P95 ancang-ancang webcam | Persentil ke-95 durasi dari diterimanya gestur oleh game hingga pelepasan. Durasi ini mencakup animasi ancang-ancang dan cocok untuk mengevaluasi respons gameplay. |
 
-```powershell
-npm.cmd test
-npm.cmd run build
+Ekspor berisi koordinat dan kejadian permainan. Rekaman mentah webcam tetap di luar berkas. Angka evaluasi pemain diperoleh dari sesi yang benar-benar direkam.
+
+## Pengujian dan batas prototipe
+
+```sh
+npm test
+npm run build
+npm run preview
 ```
 
-Arena dibuat dengan Three.js dan fisika tabrakan dengan Rapier. Model [MediaPipe Gesture Recognizer](https://huggingface.co/litert-community/MediaPipe-GestureRecognizer) berasal dari Google dan didistribusikan dengan [lisensi Apache 2.0](public/models/LICENSE.txt).
+Tes otomatis mencakup pengenalan urutan gestur, kalibrasi tebasan, mana dan cooldown, tabrakan setelah kerusakan, sasaran dan skor Ujian Rune, serta ringkasan playtest. Medan berbasis ketinggian mendukung kawah dan erosi. Pengenalan kamera melacak satu tangan pada satu waktu.
+
+### Atribusi
+
+Model [MediaPipe Gesture Recognizer](https://huggingface.co/litert-community/MediaPipe-GestureRecognizer) berasal dari Google dan didistribusikan dengan [lisensi Apache 2.0](public/models/LICENSE.txt).

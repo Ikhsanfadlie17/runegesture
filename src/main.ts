@@ -9,12 +9,19 @@ import type { CastAnimation } from './hands.ts';
 import { CastWindup, cooldownRemaining, createCharacter, spellOrder, spells } from './rules.ts';
 import type { SlashDirection, Spell } from './rules.ts';
 import { SpellEffects } from './spell-effects.ts';
-import type { Aim } from './spell-effects.ts';
+import type { Aim, CastSource } from './spell-effects.ts';
+import { RuneAudio } from './audio.ts';
+import { RuneTrial, trialGoals } from './portfolio.ts';
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const game = get('game');
 const viewport = get('viewport');
 const play = get<HTMLButtonElement>('play');
+const trialButton = get<HTMLButtonElement>('start-trial');
+const trialPanel = get('trial-panel');
+const trialTime = get('trial-time');
+const trialList = get('trial-goals');
+const trialStatus = get('trial-status');
 const panel = get('start-panel');
 const title = get('start-title');
 const description = get('start-description');
@@ -24,12 +31,16 @@ const castStage = get('cast-stage');
 const castLabel = get('cast-label');
 const castMeter = get<HTMLProgressElement>('cast-meter');
 const cameraButton = get<HTMLButtonElement>('camera-toggle');
+const soundButton = get<HTMLButtonElement>('sound-toggle');
 const resetButton = get<HTMLButtonElement>('reset-arena');
 const cameraPanel = get('camera-panel');
 const cameraStatus = get('camera-status');
 const gestureStatus = get('gesture-status');
 const cameraView = cameraPanel.querySelector<HTMLElement>('.camera-view')!;
 const recordButton = get<HTMLButtonElement>('record');
+const markButton = get<HTMLButtonElement>('mark-attempt');
+const calibrateButton = get<HTMLButtonElement>('calibrate');
+const calibrationStatus = get('calibration-status');
 const exportButton = get<HTMLButtonElement>('export');
 const recordStatus = get('record-status');
 const hpMeter = get<HTMLMeterElement>('hp-meter');
@@ -73,6 +84,13 @@ const spellCards = spellOrder.map((spell) => {
 const cameraGestures = new CameraGestures(
   get<HTMLVideoElement>('camera-video'), get<HTMLCanvasElement>('camera-overlay'), expected,
 );
+const audio = new RuneAudio();
+const goalRows = trialGoals.map(({ label }) => {
+  const row = document.createElement('li');
+  row.textContent = label;
+  trialList.append(row);
+  return row;
+});
 const fixedStep = 1 / 60;
 
 function lightArena(scene: THREE.Scene) {
@@ -155,7 +173,25 @@ async function launch() {
   const direction = new THREE.Vector3();
   const gravity = 19.5;
   const hands = new FirstPersonHands();
-  const effects = new SpellEffects(scene, arena, collider, () => { renderer.shadowMap.needsUpdate = true; });
+  const effects = new SpellEffects(scene, arena, collider, (spell, source, now) => {
+    renderer.shadowMap.needsUpdate = true;
+    audio.play('impact', spell);
+    cameraGestures.recordEvent({ type: 'impact', spell, ...source }, now);
+  });
+  const { x: craterX, z: craterZ } = arena.craterTarget;
+  const goalMarkers = [0xf9d993, 0xffac8a, 0x81e1ec].map((color) => {
+    const marker = new THREE.Mesh(new THREE.RingGeometry(0.82, 0.99, 32), new THREE.MeshBasicMaterial({
+      color, side: THREE.DoubleSide, transparent: true, opacity: 0.82, depthWrite: false,
+    }));
+    marker.visible = false;
+    scene.add(marker);
+    return marker;
+  });
+  goalMarkers[0].position.set(0, 1.45, -21.78);
+  goalMarkers[1].position.set(-14, 4.66, -22.72);
+  goalMarkers[2].position.set(craterX, 0, craterZ);
+  goalMarkers[2].scale.setScalar(2.25);
+  goalMarkers[2].rotation.x = -Math.PI / 2;
   const windup = new CastWindup();
   const shield = new THREE.Mesh(
     new THREE.IcosahedronGeometry(1.17, 1),
@@ -179,7 +215,9 @@ async function launch() {
   let fpsStart = performance.now();
   let frames = 0;
   let lastTime = fpsStart;
-  let castAim: Aim | undefined;
+  let castAim: { aim: Aim; source: CastSource } | undefined;
+  let castId = 0;
+  let trial: RuneTrial | undefined;
   let handAnimation: CastAnimation | undefined;
 
   function announce(message: string, now = performance.now(), duration = 1450) {
@@ -243,7 +281,32 @@ async function launch() {
     if (now - lastDamage > 190) damageFlash.classList.remove('visible');
   }
 
+  function renderTrial() {
+    const current = trial;
+    trialPanel.hidden = !current;
+    for (const [index, marker] of goalMarkers.entries()) marker.visible = Boolean(current && !current.result && !current.done[index]);
+    if (!current) return;
+    const seconds = Math.ceil(current.remaining / 1000);
+    trialTime.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+    for (const [index, row] of goalRows.entries()) {
+      row.dataset.done = String(current.done[index]);
+      const text = (current.done[index] ? '✓ ' : '') + trialGoals[index].label;
+      if (row.textContent !== text) row.textContent = text;
+    }
+    goalMarkers[2].position.y = arena.terrain.heightAt(craterX, craterZ) + 0.11;
+    const incomplete = current.done.findIndex((done) => !done);
+    const text = current.result ? (
+      (current.result === 'success' ? 'Ujian selesai' : current.result === 'defeated' ? 'HP habis' : 'Waktu habis') +
+      ' · ' + current.score + ' poin · ' + current.manaSpent + ' mana'
+    ) : trialGoals[incomplete]?.hint ?? '';
+    if (trialStatus.textContent !== text) trialStatus.textContent = text;
+    if (current.result) trialPanel.dataset.result = current.result;
+    else delete trialPanel.dataset.result;
+  }
+
   function reset() {
+    trial = undefined;
+    renderTrial();
     effects.clear();
     cancelWindup();
     arena.reset();
@@ -264,11 +327,13 @@ async function launch() {
 
   function begin(fallback: boolean) {
     keyboardLook = fallback;
+    lastTime = performance.now();
     playing = true;
     everPlayed = true;
     game.classList.add('playing');
     panel.hidden = true;
     document.activeElement instanceof HTMLElement && document.activeElement.blur();
+    cameraGestures.cancelCalibration();
     cameraGestures.resetSequence();
     if (fallback) announce('Gunakan tombol panah untuk membidik', performance.now(), 2500);
   }
@@ -296,7 +361,7 @@ async function launch() {
     castStage.hidden = true;
   }
 
-  function cast(spell: Spell, now: number, slashDirection: SlashDirection = 1) {
+  function cast(spell: Spell, now: number, slashDirection: SlashDirection = 1, input: CastSource['source'] = 'keyboard') {
     const result = windup.begin(character, spell, now, slashDirection);
     if (result !== 'winding') {
       if (result !== 'busy') {
@@ -304,12 +369,16 @@ async function launch() {
       }
       return;
     }
-    castAim = {
+    const aim = {
       origin: view.position.clone(),
       forward: view.getWorldDirection(new THREE.Vector3()),
       right: new THREE.Vector3(1, 0, 0).applyQuaternion(view.quaternion),
       up: new THREE.Vector3(0, 1, 0).applyQuaternion(view.quaternion),
     };
+    const source = { source: input, castId: ++castId };
+    castAim = { aim, source };
+    cameraGestures.recordEvent({ type: 'cast_start', spell, ...source }, now);
+    audio.play('charge', spell);
     handAnimation = { ...windup.pending!, side: cameraGestures.hand?.side ?? 'right' };
     castLabel.textContent = spells[spell].name;
     castStage.style.setProperty('--cast-color', '#' + spells[spell].color.toString(16));
@@ -320,7 +389,11 @@ async function launch() {
   function releaseCast(now: number) {
     const released = windup.release(character, now);
     if (!released || !castAim) return;
-    effects.cast(released, castAim, character.magicPower, now);
+    const { aim, source } = castAim;
+    cameraGestures.recordEvent({ type: 'cast_release', spell: released.spell, ...source }, now);
+    trial?.spend(spells[released.spell].cost);
+    audio.play('release', released.spell);
+    effects.cast(released, aim, character.magicPower, now, source);
     castAim = undefined;
     handAnimation = { ...released, side: handAnimation?.side ?? 'right', releasedAt: now };
     announce(spells[released.spell].name, now, 850);
@@ -333,6 +406,7 @@ async function launch() {
     damageFlash.classList.add('visible');
     announce('−' + Math.round(amount) + ' HP', now, 900);
     if (character.hp <= 0) {
+      if (trial && !trial.result) trial.result = 'defeated';
       if (controls.isLocked) controls.unlock();
       pause();
     }
@@ -382,12 +456,13 @@ async function launch() {
 
   function update(now: number) {
     requestAnimationFrame(update);
-    const dt = Math.min(0.06, (now - lastTime) / 1000);
+    const elapsed = Math.max(0, now - lastTime);
+    const dt = Math.min(0.06, elapsed / 1000);
     lastTime = now;
     if (cameraGestures.active) {
       try {
         const spell = cameraGestures.tick(now);
-        if (spell && playing) cast(spell, performance.now(), cameraGestures.slashDirection);
+        if (spell && playing) cast(spell, performance.now(), cameraGestures.slashDirection, 'webcam');
       } catch (error) {
         console.error(error);
         cameraGestures.stop();
@@ -408,6 +483,8 @@ async function launch() {
       if (arena.tick(now)) renderer.shadowMap.needsUpdate = true;
     }
     effects.tick(dt, now, playing);
+    if (playing) trial?.update(elapsed, arena.trialProgress());
+    if (trial) renderTrial();
     if (handAnimation?.releasedAt !== undefined && now - handAnimation.releasedAt > 530) handAnimation = undefined;
     hands.update(now, dt, cameraGestures.hand, playing && cameraGestures.primed, handAnimation,
       playing && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].some((code) => pressed.has(code)));
@@ -429,11 +506,19 @@ async function launch() {
   document.addEventListener('pointerlockerror', () => {
     if (!playing && play.dataset.requested === 'true') begin(true);
   });
-  play.addEventListener('click', () => {
+  function requestPlay() {
+    audio.unlock();
     if (character.hp <= 0) reset();
     play.dataset.requested = 'true';
     if (typeof renderer.domElement.requestPointerLock === 'function') controls.lock();
     else begin(true);
+  }
+  play.addEventListener('click', requestPlay);
+  trialButton.addEventListener('click', () => {
+    reset();
+    trial = new RuneTrial();
+    renderTrial();
+    requestPlay();
   });
   resetButton.addEventListener('click', reset);
   document.addEventListener('keydown', (event) => {
@@ -444,6 +529,10 @@ async function launch() {
     if (event.repeat) return;
     if (code === 'Escape' && keyboardLook) pause();
     if (code === 'Space') jumpQueued = true;
+    if (code === 'KeyT' && cameraGestures.recording) {
+      markAttempt();
+      announce('Percobaan ditandai', performance.now(), 550);
+    }
     if (code === 'KeyF') {
       setAimLock(!aimLocked);
       announce(aimLocked ? 'Bidikan terkunci' : 'Bidikan bebas');
@@ -453,6 +542,11 @@ async function launch() {
   });
   document.addEventListener('keyup', ({ code }) => pressed.delete(code));
   window.addEventListener('blur', () => pressed.clear());
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden || !playing) return;
+    if (controls.isLocked) controls.unlock();
+    pause();
+  });
   window.addEventListener('pagehide', () => cameraGestures.stop());
   window.addEventListener('resize', resize);
   spawn();
@@ -460,6 +554,7 @@ async function launch() {
   resize();
   play.textContent = 'Masuk arena';
   play.disabled = false;
+  trialButton.disabled = false;
   requestAnimationFrame(update);
 }
 
@@ -471,15 +566,41 @@ function setCameraUI(live: boolean, status: string) {
   cameraStatus.textContent = live ? 'Kamera aktif' : 'Kamera nonaktif';
   gestureStatus.textContent = status;
   recordButton.disabled = !live;
+  calibrateButton.disabled = !live;
+  if (!live) calibrationStatus.hidden = true;
 }
 
 cameraGestures.onStatus = (status) => { gestureStatus.textContent = status; };
 cameraGestures.onEnded = () => setCameraUI(false, 'Koneksi kamera berhenti.');
+cameraGestures.onCalibration = (active, message) => {
+  calibrateButton.textContent = active ? 'Batalkan kalibrasi' : 'Kalibrasi tebasan';
+  recordButton.disabled = !cameraGestures.active || active;
+  calibrationStatus.hidden = !message;
+  if (calibrationStatus.textContent !== message) calibrationStatus.textContent = message;
+};
 cameraGestures.onRecording = (recording, count) => {
   recordButton.textContent = recording ? 'Stop' : 'Rekam';
   exportButton.disabled = recording || count === 0;
-  recordStatus.textContent = (recording ? 'Merekam · ' : '') + count + ' frame tersimpan';
+  calibrateButton.disabled = !cameraGestures.active || recording;
+  markButton.disabled = !recording;
+  const summary = count && !recording ? Object.values(cameraGestures.summary().attemptsBySpell) : [];
+  const attempted = summary.reduce((total, spell) => total + spell.attempts, 0);
+  const correct = summary.reduce((total, spell) => total + spell.correct, 0);
+  recordStatus.textContent = (recording ? 'Merekam · ' : '') + count + ' frame tersimpan'
+    + (attempted ? ' · ' + correct + '/' + attempted + ' percobaan tepat' : '');
 };
+function markAttempt() { cameraGestures.recordEvent({ type: 'attempt' }, performance.now()); }
+markButton.addEventListener('click', markAttempt);
+calibrateButton.addEventListener('click', () => {
+  if (cameraGestures.calibrating) cameraGestures.cancelCalibration();
+  else cameraGestures.startCalibration();
+});
+soundButton.addEventListener('click', () => {
+  audio.muted = !audio.muted;
+  soundButton.setAttribute('aria-pressed', String(!audio.muted));
+  soundButton.textContent = audio.muted ? 'Suara mati' : 'Suara aktif';
+  audio.unlock();
+});
 recordButton.addEventListener('click', () => {
   if (cameraGestures.recording) cameraGestures.endRecording();
   else cameraGestures.startRecording(performance.now());

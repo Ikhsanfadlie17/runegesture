@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#182522">
+    <meta name="description" content="Arena sihir first-person dengan kendali gestur tangan dan lingkungan yang dapat dihancurkan.">
+    <link rel="icon" href="data:,">
+    <title>RuneGesture | Arena Latihan</title>
+  </head>
+  <body>
+    <main id="game" aria-label="Arena RuneGesture">
+      <div id="viewport" aria-hidden="true"></div>
+      <div class="vignette" aria-hidden="true"></div>
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"><i></i></span>
+          <div><strong>RuneGesture</strong><span>Arena Latihan</span></div>
+        </div>
+        <div class="world-stats" aria-label="Statistik arena">
+          <span><b id="destroyed">0</b> bagian hancur</span>
+          <span><b id="craters">0</b> kawah</span>
+          <span><b id="fps">–</b> FPS</span>
+        </div>
+        <div class="top-actions">
+          <button id="camera-toggle" class="button" type="button" aria-pressed="false">Aktifkan kamera</button>
+          <button id="reset-arena" class="button quiet" type="button">Reset arena</button>
+        </div>
+      </header>
+
+      <div id="reticle" class="reticle" aria-hidden="true"><i></i></div>
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      <div id="cast-stage" class="cast-stage" hidden>
+        <label id="cast-label" for="cast-meter">Menyiapkan jurus</label>
+        <progress id="cast-meter" max="1" value="0"></progress>
+      </div>
+
+      <section id="start-panel" class="start-panel" aria-labelledby="start-title">
+        <h1 id="start-title">Arena Latihan</h1>
+        <p id="start-description">Bentuk ulang arena dengan sihir. Bidik bangunan atau lereng, lalu gunakan jurus dengan tangan atau keyboard.</p>
+        <button id="play" class="button primary" type="button" disabled>Memuat arena…</button>
+        <p class="start-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> bergerak <span>·</span> <kbd>Esc</kbd> jeda</p>
+      </section>
+
+      <aside id="camera-panel" class="camera-panel" aria-label="Pratinjau webcam dan gestur">
+        <div class="camera-header"><span class="status-dot" aria-hidden="true"></span><b id="camera-status">Kamera nonaktif</b></div>
+        <div class="camera-view" hidden>
+          <video id="camera-video" muted playsinline aria-label="Pratinjau webcam"></video>
+          <canvas id="camera-overlay" aria-hidden="true"></canvas>
+        </div>
+        <p id="gesture-status">Aktifkan kamera untuk memakai gestur.</p>
+        <details class="recording">
+          <summary>Data uji gestur</summary>
+          <label for="expected">Jurus yang dicoba</label>
+          <select id="expected">
+            <option value="idle">Gerakan biasa</option>
+          </select>
+          <div class="record-actions">
+            <button id="record" type="button" class="button" disabled>Rekam</button>
+            <button id="export" type="button" class="button" disabled>Unduh JSON</button>
+          </div>
+          <p id="record-status">Koordinat tangan dan label. Tanpa video.</p>
+        </details>
+      </aside>
+
+      <footer class="bottom-hud">
+        <section class="vitals" aria-label="Statistik karakter">
+          <div class="vital">
+            <label for="hp-meter">HP <b id="hp-value">100</b></label>
+            <meter id="hp-meter" min="0" max="100" value="100">100</meter>
+          </div>
+          <div class="vital mana">
+            <label for="mana-meter">Mana <b id="mana-value">100</b></label>
+            <meter id="mana-meter" min="0" max="100" value="100">100</meter>
+          </div>
+        </section>
+        <section id="spell-list" class="spells" aria-label="Daftar jurus"></section>
+        <p class="playing-keys"><kbd>WASD</kbd> Gerak <span>·</span> <kbd>Spasi</kbd> Lompat <span>·</span> <kbd>F</kbd> Kunci bidikan <span>·</span> <kbd>Esc</kbd> Jeda</p>
+      </footer>
+      <div id="damage-flash" class="damage-flash" aria-hidden="true"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
